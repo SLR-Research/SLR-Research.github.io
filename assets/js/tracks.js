@@ -13,7 +13,7 @@
     { slug: "slr-cowork", title: "SLR + AI Cowork" },
     { slug: "scoping", title: "Scoping Review" },
     { slug: "scoping-cowork", title: "Scoping Review + AI Cowork" },
-    { slug: "scoping-cowork-mcp", title: "Scoping Review + AI Cowork (MCP)" },
+    { slug: "scoping-cowork-v2", title: "Scoping Review + AI Cowork (Edisi 2)" },
     { slug: "buku", title: "Penulisan Buku Akademik" },
     { slug: "empiris", title: "Riset Empiris dengan AI" },
     { slug: "modul-quan", title: "Riset Kuantitatif" },
