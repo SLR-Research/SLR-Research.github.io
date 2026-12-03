@@ -37,7 +37,9 @@
       // login, dengan penanda supaya halaman login bisa menjelaskan sebabnya.
       if (res.status === 401 && window.Auth) {
         window.Auth.clear();
-        if (!path.startsWith("/login") && !path.startsWith("/register")) {
+        // Kecuali endpoint login/daftar/SSO: 401 di sana berarti kredensial
+        // ditolak (mis. token Google tidak valid), bukan sesi berakhir.
+        if (!path.startsWith("/login") && !path.startsWith("/register") && !path.startsWith("/auth/")) {
           window.location.href = "/login/?sesi=berakhir";
           return;
         }

@@ -31,6 +31,7 @@
       <select id="filterEnrolled" class="select select-sm select-bordered">
         <option value="">Semua user</option>
         <option value="false">Belum ter-enroll</option>
+        <option value="evicted">Sesi pernah tergeser</option>
       </select>
       <input type="text" name="q" id="searchInput" placeholder="Cari nama atau email..." class="input input-bordered input-sm w-64">
       <button type="submit" class="btn btn-sm btn-primary gap-1">
@@ -89,15 +90,20 @@ function fmtDate(s) {
 const urlParams = new URLSearchParams(location.search);
 const initialQ = urlParams.get("q") || "";
 const initialEnrolled = urlParams.get("enrolled") || "";
+// Akun yang sesinya pernah tergeser login di perangkat lain — petunjuk akun
+// dipakai melebihi batas perangkat. Berbagi satu <select> dengan saringan
+// enrollment; nilainya "evicted" di select, ?evicted=true di URL dan API.
+const initialEvicted = urlParams.get("evicted") === "true";
 document.getElementById("searchInput").value = initialQ;
-document.getElementById("filterEnrolled").value = initialEnrolled;
-if (initialQ || initialEnrolled) document.getElementById("resetBtn").classList.remove("hidden");
+document.getElementById("filterEnrolled").value = initialEvicted ? "evicted" : initialEnrolled;
+if (initialQ || initialEnrolled || initialEvicted) document.getElementById("resetBtn").classList.remove("hidden");
 
 // Saringan lewat URL supaya bisa ditautkan langsung dari dashboard.
 document.getElementById("filterEnrolled").addEventListener("change", (e) => {
   const p = new URLSearchParams();
   if (initialQ) p.set("q", initialQ);
-  if (e.target.value) p.set("enrolled", e.target.value);
+  if (e.target.value === "evicted") p.set("evicted", "true");
+  else if (e.target.value) p.set("enrolled", e.target.value);
   location.search = p.toString();
 });
 
@@ -107,6 +113,7 @@ document.getElementById("searchForm").addEventListener("submit", (e) => {
   const p = new URLSearchParams();
   if (q) p.set("q", q);
   if (initialEnrolled) p.set("enrolled", initialEnrolled);
+  if (initialEvicted) p.set("evicted", "true");
   location.search = p.toString();
 });
 document.getElementById("resetBtn").addEventListener("click", () => location.search = "");
@@ -126,6 +133,7 @@ async function load() {
     const params = new URLSearchParams();
     if (initialQ) params.set("q", initialQ);
     if (initialEnrolled) params.set("enrolled", initialEnrolled);
+    if (initialEvicted) params.set("evicted", "true");
     if (currentPage > 1) params.set("page", currentPage);
     const qs = params.toString();
     const d = await Api.get("/admin/users" + (qs ? "?" + qs : ""));
@@ -137,6 +145,8 @@ async function load() {
     if (users.length === 0) {
       document.getElementById("emptyMsg").textContent = initialQ
         ? `Tidak ditemukan user dengan kata kunci "${initialQ}"`
+        : initialEvicted
+          ? "Belum ada akun yang sesinya tergeser login di perangkat lain"
         : initialEnrolled === "false"
           ? "Semua user sudah ter-enroll di setidaknya satu track"
           : "Belum ada user terdaftar";
@@ -171,6 +181,13 @@ async function load() {
         const statusBadge = tds[5].querySelector(".badge");
         statusBadge.textContent = u.is_active ? "Aktif" : "Nonaktif";
         statusBadge.className += " " + (u.is_active ? "badge-success" : "badge-error");
+        if (u.sessions_evicted > 0) {
+          const ev = document.createElement("span");
+          ev.className = "badge badge-sm badge-warning badge-outline ml-1 whitespace-nowrap";
+          ev.textContent = "tergeser " + u.sessions_evicted + "×";
+          ev.title = "Sesi akun ini " + u.sessions_evicted + " kali tergeser oleh login di perangkat lain";
+          tds[5].appendChild(ev);
+        }
         // Penyebut ikut track yang dipilih user (total_modules dari backend).
         // 0 = user belum pilih track, jadi tidak ada progress yang bermakna.
         const completed = u.completed_count || 0;
