@@ -32,11 +32,13 @@
 
       const res = await fetch(this.base + path, opts);
 
-      // 401 = token expired / invalid → kick to login.
+      // 401 = token expired / invalid / sesi diakhiri (logout di server,
+      // tergeser login di perangkat lain, atau dikeluarkan admin) → kick to
+      // login, dengan penanda supaya halaman login bisa menjelaskan sebabnya.
       if (res.status === 401 && window.Auth) {
         window.Auth.clear();
         if (!path.startsWith("/login") && !path.startsWith("/register")) {
-          window.location.href = "/login/";
+          window.location.href = "/login/?sesi=berakhir";
           return;
         }
       }

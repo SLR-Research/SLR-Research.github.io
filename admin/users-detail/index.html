@@ -76,6 +76,33 @@
       </div>
     </div>
 
+    <!-- Perangkat yang sedang login -->
+    <div class="card bg-base-100 border border-base-200 mb-6">
+      <div class="card-body">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+          <h2 class="text-lg font-semibold">Perangkat yang Sedang Login</h2>
+          <button id="revokeSessionsBtn" class="btn btn-sm btn-outline btn-error gap-1" disabled>
+            <span class="material-symbols-outlined" style="font-size:16px">logout</span>
+            Keluarkan dari semua perangkat
+          </button>
+        </div>
+        <p class="text-sm text-base-content/60 mb-3">Satu akun dapat aktif di paling banyak <span id="maxSessions">2</span> perangkat. Login di perangkat berikutnya mengakhiri sesi yang paling lama tidak dipakai.</p>
+        <div id="evictedNote" class="hidden rounded-lg border border-warning bg-warning/10 px-4 py-3 text-sm mb-3" role="status"></div>
+        <div id="sessionsEmpty" class="hidden text-center py-6">
+          <span class="material-symbols-outlined text-4xl text-base-content/20 mb-2">devices</span>
+          <p class="text-base-content/50">Tidak sedang login di perangkat mana pun.</p>
+        </div>
+        <div id="sessionsTableWrap" class="hidden overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr><th scope="col">Perangkat</th><th scope="col">Alamat IP</th><th scope="col">Login</th><th scope="col">Terakhir Aktif</th></tr>
+            </thead>
+            <tbody id="sessionRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <!-- Akses per Track -->
     <div class="card bg-base-100 border border-base-200 mb-6">
       <div class="card-body">
@@ -152,6 +179,53 @@ function showAction(ok, msg) {
   const errBox = document.getElementById("actionErr");
   if (ok) { okBox.textContent = msg; okBox.classList.remove("hidden"); errBox.classList.add("hidden"); }
   else { errBox.textContent = msg; errBox.classList.remove("hidden"); okBox.classList.add("hidden"); }
+}
+
+// Nama ringkas perangkat dari User-Agent, hanya keterangan untuk admin.
+// Urutan penting: Edge dan Opera juga menyebut Chrome, Chrome menyebut Safari.
+const BROWSERS = [[/Edg(e|A|iOS)?\//, "Edge"], [/OPR\/|Opera/, "Opera"], [/Firefox\/|FxiOS\//, "Firefox"], [/Chrome\/|CriOS\//, "Chrome"], [/Safari\//, "Safari"]];
+const SYSTEMS = [[/Android/, "Android"], [/iPhone|iPad|iPod/, "iOS"], [/Windows/, "Windows"], [/Mac OS X|Macintosh/, "macOS"], [/Linux|X11/, "Linux"]];
+function deviceName(ua) {
+  if (!ua) return "Tidak diketahui";
+  const find = (list) => (list.find(([re]) => re.test(ua)) || [])[1];
+  const b = find(BROWSERS), s = find(SYSTEMS);
+  return b && s ? b + " di " + s : b || s || "Browser lain";
+}
+
+// Perangkat yang sedang login + tanda akun dipakai melebihi batas. Semua nilai
+// dari server (User-Agent, IP) dipasang lewat textContent, bukan innerHTML.
+function renderSessions(d) {
+  const list = d.sessions || [];
+  const max = d.max_sessions || 2;
+  document.getElementById("maxSessions").textContent = max;
+  document.getElementById("revokeSessionsBtn").disabled = list.length === 0;
+  document.getElementById("sessionsEmpty").classList.toggle("hidden", list.length > 0);
+  document.getElementById("sessionsTableWrap").classList.toggle("hidden", list.length === 0);
+
+  const note = document.getElementById("evictedNote");
+  const n = d.sessions_evicted || 0;
+  note.classList.toggle("hidden", n === 0);
+  if (n > 0) {
+    note.textContent = "Sesi akun ini sudah " + n + " kali tergeser oleh login di perangkat lain, terakhir "
+      + fmtDate(d.last_evicted_at) + ". Angka yang terus bertambah dapat menandakan akun dipakai di lebih dari "
+      + max + " perangkat.";
+  }
+
+  const rows = document.getElementById("sessionRows");
+  rows.innerHTML = "";
+  list.forEach((s) => {
+    const tr = document.createElement("tr");
+    tr.className = "hover";
+    const cells = [deviceName(s.user_agent), s.ip_address || "—", fmtDate(s.created_at), fmtDate(s.last_seen_at)];
+    cells.forEach((text, i) => {
+      const td = document.createElement("td");
+      td.textContent = text;
+      td.className = i === 0 ? "font-medium" : "text-sm text-base-content/70";
+      if (i === 0 && s.user_agent) td.title = s.user_agent;
+      tr.appendChild(td);
+    });
+    rows.appendChild(tr);
+  });
 }
 
 // Akses per track ditampilkan di sini supaya pertanyaan "kenapa user ini
@@ -274,6 +348,7 @@ async function load() {
     }
     document.getElementById("roleSelect").value = u.role;
 
+    renderSessions(d);
     renderEnrollments(d.enrollments || [], u);
 
     // Progress bar. total = 0 berarti user belum pilih track — jangan
@@ -339,13 +414,27 @@ async function load() {
 }
 
 document.getElementById("toggleActiveBtn").addEventListener("click", async () => {
-  if (!await UI.confirm({ title: "Ubah Status Akun", message: "Yakin ubah status aktif user ini?",
+  if (!await UI.confirm({ title: "Ubah Status Akun", message: "Yakin ubah status aktif user ini? Menonaktifkan akun juga mengeluarkannya dari semua perangkat.",
       confirmText: "Ya, ubah", danger: true })) return;
   try {
     const r = await Api.post("/admin/users/" + encodeURIComponent(id) + "/toggle-active");
     showAction(true, "Status diubah menjadi: " + (r.is_active ? "Aktif" : "Nonaktif"));
     setTimeout(load, 500);
   } catch (err) { showAction(false, err.message || "Gagal toggle"); }
+});
+
+document.getElementById("revokeSessionsBtn").addEventListener("click", async () => {
+  const self = (Auth.getUser() || {}).id === id;
+  if (!await UI.confirm({ title: "Keluarkan dari Semua Perangkat",
+      message: self
+        ? "Semua sesi akun Anda diakhiri, termasuk sesi ini. Anda perlu login lagi."
+        : "User ini keluar dari semua perangkat dan perlu login lagi. Akunnya tetap aktif.",
+      confirmText: "Ya, keluarkan", danger: true })) return;
+  try {
+    const r = await Api.post("/admin/users/" + encodeURIComponent(id) + "/revoke-sessions");
+    showAction(true, "Dikeluarkan dari " + (r.revoked || 0) + " perangkat");
+    setTimeout(load, 500);
+  } catch (err) { showAction(false, err.message || "Gagal mengeluarkan perangkat"); }
 });
 
 document.getElementById("changeRoleBtn").addEventListener("click", async () => {
